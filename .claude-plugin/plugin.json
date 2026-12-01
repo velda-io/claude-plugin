@@ -1,0 +1,6 @@
+{
+  "name": "velda",
+  "version": "0.1.0",
+  "description": "Velda cloud compute management tools",
+  "types": "./types/index.d.ts"
+}
