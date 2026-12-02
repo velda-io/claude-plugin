@@ -1,118 +1,115 @@
 ---
 name: velda-run
-description: Run jobs on Velda cloud compute with vrun/vbatch on GPU and CPU pools, file transfer with velda scp, environment setup
+description: Orchestrate Velda cloud compute workflows - runs jobs on GPU/CPU pools with automatic sub-skill invocation
 ---
 
-# Velda Run
+# Velda Run - Orchestrator
 
-Guide for running commands on Velda cloud compute with vrun/vbatch, setting up environments, and transferring files.
+Main entry point for running jobs on Velda cloud compute. Automatically detects environment and invokes appropriate sub-skills based on context.
 
 ## When to use this skill
 
-- User wants to run commands on cloud compute (vrun/vbatch)
-- User needs to set up their environment (install packages, transfer files)
-- User asks how to run code on GPUs or cloud resources
-- User wants to transition from local development to cloud execution
-- User needs to configure scp directory for file transfers
+- User wants to run commands on Velda cloud compute
+- User wants to run a job on GPU or CPU pools
+- Transition from local development to cloud execution
+- User asks how to run code on cloud resources
 
-## SCP Directory Configuration
+## How It Works
 
-**Setup directory structure for file transfers:**
+1. **Detect environment** - Check if inside or outside Velda
+2. **Infer job type** - Analyze user request to determine duration and characteristics
+3. **Invoke sub-skills**:
+   - `velda-sync-workspace` - Sync code (outside Velda only)
+   - `velda-instance-setup` - Fix missing dependencies
+   - `velda-interactive-run` - Run with vrun (short jobs < 5 min)
+   - `velda-batch-jobs` - Run with vbatch (long jobs > 5 min)
 
-1. **Create workspace directory structure** (one-time setup):
+## Workflow Decision Tree
+
+```
+Is /run/velda/velda.yaml present?
+│
+├─ YES (Inside Velda)
+│  └─ Is job short (< 5 min)?
+│     ├─ YES → Invoke velda-interactive-run (vrun)
+│     └─ NO → Invoke velda-batch-jobs (vbatch -f)
+│
+└─ NO (Outside Velda)
+   ├─ Sync workspace? → Invoke velda-sync-workspace
+   ├─ Fix dependencies? → Invoke velda-instance-setup
+   └─ Is job short (< 5 min)?
+      ├─ YES → Invoke velda-interactive-run (vrun --instance)
+      └─ NO → Invoke velda-batch-jobs (vbatch -f --instance)
+```
+
+## Sub-Skills
+
+### velda-instance-setup
+Initial instance preparation only - run once before any jobs.
 ```bash
-# Use /home/user as base directory for all projects/workspaces
-# Create a subdirectory per workspace/project
-mkdir -p /home/user/<workspace-name>
-mkdir -p /home/user/<project-name>
+vrun --instance <name> pip install -r requirements.txt
+vrun --instance <name> -u root apt install -y build-essential
 ```
 
-2. **Persist to config** for future use:
-   - Save remote-velda-workspace environment variable to `.claude/settings.json`
-   - Configure per-workspace subdirectories
-   - This persists across sessions so scp commands always know where to sync files
-
-**Example configuration in settings.json:**
-```json
-{
-  "env": {
-    "remote-velda-workspace": "/home/user"
-  }
-}
-```
-
-**When syncing files outside Velda:**
+### velda-sync-workspace
+Sync code to instance when outside Velda.
 ```bash
-# Copy files to workspace directory
-velda scp script.py <instance-name>:$remote-velda-workspace/<workspace-name>/
-velda scp -r ./src <instance-name>:$remote-velda-workspace/<project-name>/
+velda scp -r ./src <instance-name>:~/project/
+velda scp requirements.txt <instance-name>:~/project/
 ```
 
-**To set up SCP directory for your workspace:**
-- Use `update-config` skill to save remote-velda-workspace to settings
-- Specify workspace-specific subdirectories as needed
-- This configuration persists and is used by all future scp commands
-
-## Environment Detection
-
-**Check if running inside Velda instance:**
-
+### velda-interactive-run
+Run short jobs (< 5 min) with vrun. Also handles package installation when dependency errors occur.
 ```bash
-# Detect Velda instance
-test -f /run/velda/velda.yaml && echo "Inside Velda" || echo "Outside Velda"
+vrun python test.py
+vrun --instance <name> python validate.py
+vrun --instance <name> pip install <missing-package>  # Install on dependency error
 ```
 
-**Two workflows:**
+### velda-batch-jobs
+Run long jobs (> 5 min) with vbatch -f.
+```bash
+vbatch -f -P gpu-h100-8 python train.py
+vbatch -f --instance <name> -P gpu-t4 python train.py
+```
 
-1. **Inside Velda instance** (detected: `/run/velda/velda.yaml` exists)
-   - Skip instance creation
-   - Skip scp
-   - Skip environment setup
-   - Use `vrun` directly (runs on current instance with different pools)
+## Detecting Job Duration
 
-2. **Outside Velda instance** (local development)
-   - Get instance from workspace config or ask user
-   - Sync changed files with scp
-   - Install packages if needed
-   - Run with `vrun --instance <instance-name>`
+Infer from context:
 
-## Core Concepts
+| Indicator | Duration | Use |
+|-----------|----------|-----|
+| "test", "try", "run", "check" | Short | velda-interactive-run |
+| "train", "training", "long", "overnight" | Long | velda-batch-jobs |
+| `train.py`, `pipeline.py` | Long | velda-batch-jobs |
+| `test.py`, `validate.py` | Short | velda-interactive-run |
+| `--epochs 1`, small dataset | Short | velda-interactive-run |
+| `--epochs 100`, large dataset | Long | velda-batch-jobs |
+| Output: 1-10 lines | Short | velda-interactive-run |
+| Output: logs/progress | Long | velda-batch-jobs |
 
-**vrun**: Run commands on cloud compute
-- Real-time output streamed to terminal
-- Short jobs complete and return immediately
-- Long jobs (>2 min) automatically move to background
-- Use for: testing, debugging, quick scripts
-- **No timeout needed** - runs naturally until completion
+## Handling Dependency Errors
 
-**vbatch**: Submit background jobs immediately
-- Returns job ID instantly, doesn't wait for startup
-- Use for: training, long-running jobs, pipelines
-- **Add `-f` to follow logs**: `vbatch -f` (recommended for training)
-- Monitor with `velda task` commands
+If a run fails due to missing package, use **velda-interactive-run** to install and retry:
 
-**Default pool**: The `shell` pool (1-4 CPUs) is used when no `-P` is specified. Good for setup tasks.
+1. **Identify missing dependency** - From error message
+2. **Invoke velda-interactive-run** - Install the package
+   ```bash
+   vrun --instance <name> pip install <missing-package>
+   ```
+3. **Invoke velda-interactive-run** - Retry the job
+   ```bash
+   vrun --instance <name> python script.py
+   ```
 
-## Choosing vrun vs vbatch
-
-**Infer from user's intent and job characteristics:**
-
-**Use vbatch -f when:**
-- User says: "train", "training", "long job", "overnight", "hours"
-- Job characteristics: training script, many epochs, large dataset
-- **Long output expected**: Training logs, progress updates, metrics
-- User wants to see output in real-time for long-running jobs
-- Expected duration: >5 minutes
-
-**Use vrun when:**
-- User says: "test", "try", "run", "check"
-- Job characteristics: quick script, validation, debugging
-- **Short output**: Quick validation, sanity checks
-- Expected duration: <5 minutes
-
-**Key distinction:**
-- **Long output + long duration** → `vbatch -f` (follow logs from start)
-- **Short output or quick job** → `vrun` (auto-backgrounds if >2min)
+**Example workflow:**
+```
+Run fails: "ModuleNotFoundError: No module named 'torch'"
+  ↓
+Use velda-interactive-run: vrun --instance <name> pip install torch
+  ↓
+Use velda-interactive-run: vrun --instance <name> python train.py --epochs 1
+```
 
 ## Typical Workflow
 
