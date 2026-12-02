@@ -28,9 +28,16 @@ This plugin exposes the following capabilities:
    - Validate instance access
    - Optional verbose output
 
-### Slash Commands
+### Skills
 
-- `/velda-health` - Quick access to environment health check
+The plugin includes Claude Code skills for Velda workflows:
+
+1. **velda** - General concepts, instance management, workspace organization
+2. **velda-run** - Running commands (vrun/vbatch), environment setup, file transfer
+3. **velda-batch-jobs** - Advanced batch jobs, task dependencies, pipeline orchestration
+4. **velda-gpu-check** - Quick GPU availability verification with nvidia-smi
+
+See [skills/README.md](skills/README.md) for detailed documentation.
 
 ## Installation
 
@@ -52,6 +59,36 @@ cp -r /home/chuanq/velda-deploy/claude-plugin ~/.claude/plugins/velda
 - Authenticated Velda account (`velda auth login`)
 - Valid Velda profile configured
 
+## Workspace Configuration
+
+Configure Velda defaults for your project in `.claude/settings.json`:
+
+```json
+{
+  "plugins": {
+    "velda": {
+      "velda": {
+        "defaultRegion": "nebius-eu",
+        "defaultInstance": "my-project-dev"
+      }
+    }
+  }
+}
+```
+
+This ensures consistent region and instance usage across all Velda operations in the workspace.
+
+See [WORKSPACE_CONFIG.md](WORKSPACE_CONFIG.md) for detailed configuration options.
+
+## Velda Workflow Guidelines
+
+When working with Velda instances, use the **velda-run skill** (`/run`) for guidance on:
+- Running commands with `vrun` or `vbatch`
+- Transferring files with `velda scp`
+- Setting up environments
+
+The skill covers the full workflow including when to sync files, install packages, and choose between short vs long-running jobs.
+
 ## Usage Examples
 
 ### Create an instance
@@ -69,14 +106,10 @@ Use velda_list_pools to see what GPU options are available
 ### Run health check
 
 ```
-/velda-health
+Run a Velda health check
 ```
 
-or
-
-```
-Use velda_health_check with verbose=true to run a full diagnostic
-```
+Claude will use the `velda_health_check` tool to verify your environment.
 
 ## Development
 

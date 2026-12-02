@@ -1,12 +1,15 @@
 import type { Register } from 'claude-code';
 
 export const register: Register = (on, options) => {
+  // Get workspace Velda configuration from plugin options or defaults
+  const veldaDefaultRegion = options?.velda?.defaultRegion || 'nebius-eu';
+  const veldaDefaultInstance = options?.velda?.defaultInstance || null;
   // Register MCP tools and commands for Velda operations
   on('session.start', async ($, e, next) => {
     // Register the velda-create-instance tool
     await $.tool.register({
       name: 'velda_create_instance',
-      description: 'Create a new Velda instance with specified image or from existing instance',
+      description: 'Create a new Velda instance with specified image or from existing instance. Uses workspace default region from .claude/settings.json if not specified.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -28,7 +31,7 @@ export const register: Register = (on, options) => {
           },
           region: {
             type: 'string',
-            description: 'Region to create in (optional)'
+            description: 'Region to create in (optional, defaults to workspace config or nebius-eu)'
           }
         },
         required: ['name'],
@@ -40,13 +43,13 @@ export const register: Register = (on, options) => {
     // Register the velda-list-pools tool
     await $.tool.register({
       name: 'velda_list_pools',
-      description: 'List all available GPU and compute pools in Velda',
+      description: 'List all available GPU and compute pools in Velda. Uses workspace default region from .claude/settings.json if not specified.',
       inputSchema: {
         type: 'object',
         properties: {
           region: {
             type: 'string',
-            description: 'Filter pools by region (optional)'
+            description: 'Filter pools by region (optional, defaults to workspace config or nebius-eu)'
           }
         },
         additionalProperties: false
@@ -118,18 +121,18 @@ export const register: Register = (on, options) => {
       cmd += ` -f "${fromInstance}"`;
     }
 
-    if (region) {
-      cmd += ` --region "${region}"`;
-    }
+    // Use provided region, or workspace default
+    const targetRegion = region || veldaDefaultRegion;
+    cmd += ` --region "${targetRegion}"`;
 
     const result = await $.process.run(['bash', '-c', cmd], { timeoutMs: 300000 });
 
     return {
-      result: {
+      result: JSON.stringify({
         exitCode: result.exitCode,
         stdout: result.stdout,
         stderr: result.stderr
-      },
+      }),
       content: [{
         type: 'text',
         text: result.exitCode === 0
@@ -145,19 +148,18 @@ export const register: Register = (on, options) => {
   on('tool.run', { tool: 'mcp__velda__velda_list_pools' }, async ($, e, next) => {
     const { region } = e;
 
-    let cmd = 'velda pool list';
-    if (region) {
-      cmd += ` --region "${region}"`;
-    }
+    // Use provided region, or workspace default
+    const targetRegion = region || veldaDefaultRegion;
+    let cmd = `velda pool list --region "${targetRegion}"`;
 
     const result = await $.process.run(['bash', '-c', cmd], { timeoutMs: 30000 });
 
     return {
-      result: {
+      result: JSON.stringify({
         exitCode: result.exitCode,
         stdout: result.stdout,
         stderr: result.stderr
-      },
+      }),
       content: [{
         type: 'text',
         text: result.exitCode === 0
@@ -176,11 +178,11 @@ export const register: Register = (on, options) => {
     const result = await $.process.run(['bash', '-c', `velda instance get "${instance}"`], { timeoutMs: 30000 });
 
     return {
-      result: {
+      result: JSON.stringify({
         exitCode: result.exitCode,
         stdout: result.stdout,
         stderr: result.stderr
-      },
+      }),
       content: [{
         type: 'text',
         text: result.exitCode === 0
@@ -197,11 +199,11 @@ export const register: Register = (on, options) => {
     const result = await $.process.run(['bash', '-c', 'velda instance list'], { timeoutMs: 30000 });
 
     return {
-      result: {
+      result: JSON.stringify({
         exitCode: result.exitCode,
         stdout: result.stdout,
         stderr: result.stderr
-      },
+      }),
       content: [{
         type: 'text',
         text: result.exitCode === 0
