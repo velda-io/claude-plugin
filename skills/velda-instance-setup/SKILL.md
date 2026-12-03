@@ -41,12 +41,6 @@ echo "Using instance: $INSTANCE"
 {
   "velda": {
     "defaultInstance": "my-instance",
-    "instanceEnv": {
-      "my-instance": {
-        "CUDA_VISIBLE_DEVICES": "0,1",
-        "MODEL_PATH": "/home/user/models"
-      }
-    }
   }
 }
 

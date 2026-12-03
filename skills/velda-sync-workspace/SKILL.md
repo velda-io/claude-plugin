@@ -32,65 +32,58 @@ echo "Outside Velda - sync workspace files"
 
 ## File Transfer Patterns
 
-### ALWAYS use velda scp, never raw scp
+### ALWAYS use velda scp without ~/ prefix
 
 ```bash
-# ✓ CORRECT - Use velda scp
-velda scp script.py <instance-name>:~/project/
-velda scp -r ./src <instance-name>:~/project/
+# ✓ CORRECT - Relative to home directory (default cwd)
+velda scp script.py <instance-name>:project/
+velda scp -r ./src <instance-name>:project/
 
-# ✗ WRONG - Don't use raw scp/ssh
-# scp /home/user/script.py instance:~/
-# ssh instance-name "python script.py"
+# ✗ WRONG - Don't use:
+# - ~ prefix: velda scp script.py <instance>:~/project/
+# - Raw scp: scp /home/user/script.py instance:~/
+# - Interactive ssh: ssh instance-name "python script.py"
+```
+
+### Remote path format requirement
+
+**Remote paths are relative to home directory (default cwd). No ~/ prefix:**
+```bash
+# ✓ CORRECT - Relative to home directory
+velda scp script.py <instance-name>:project/
+
+# ✗ WRONG - ~ prefix not supported
+# velda scp script.py <instance-name>:~/project/
 ```
 
 ### Single file transfer
 
 ```bash
-# Copy to home directory
-velda scp script.py <instance-name>:.
-
-# Copy to project directory
-velda scp script.py <instance-name>:~/project/
-
-# Copy with new name
-velda scp local.py <instance-name>:~/project/remote.py
+velda scp script.py <instance-name>:project/
+velda scp local.py <instance-name>:project/remote.py
 ```
 
 ### Directory transfer
 
 ```bash
-# Copy entire directory recursively
-velda scp -r ./src <instance-name>:~/project/
-
-# Copy with verbose output
-velda scp -rv ./project <instance-name>:~/
-
-# Copy with compression (for large files)
-velda scp -C large_dataset.tar <instance-name>:~/data/
+velda scp -r ./src <instance-name>:project/
+velda scp -rv ./project <instance-name>:.
+velda scp -C large_dataset.tar <instance-name>:data/
 ```
 
 ### Wildcard patterns
 
 ```bash
-# Copy all Python files
-velda scp '*.py' <instance-name>:~/project/
-
-# Copy specific pattern
-velda scp 'train_*.py' <instance-name>:~/project/
-
-# Copy from subdirectory
-velda scp './src/*.py' <instance-name>:~/project/src/
+velda scp '*.py' <instance-name>:project/
+velda scp 'train_*.py' <instance-name>:project/
+velda scp './src/*.py' <instance-name>:project/src/
 ```
 
 ### Preserve file attributes
 
 ```bash
-# Preserve permissions
-velda scp -p script.sh <instance-name>:~/
-
-# Preserve permissions recursively
-velda scp -pr ./project <instance-name>:~/
+velda scp -p script.sh <instance-name>:.
+velda scp -pr ./project <instance-name>:.
 ```
 
 ## Syncing Workspace to Instance
@@ -101,12 +94,12 @@ velda scp -pr ./project <instance-name>:~/
 INSTANCE=<provided-by-upstream>
 
 # Sync code directories
-velda scp -r ./src $INSTANCE:~/project/src/
-velda scp -r ./config $INSTANCE:~/project/config/
+velda scp -r ./src $INSTANCE:project/src/
+velda scp -r ./config $INSTANCE:project/config/
 
 # Sync requirements
-velda scp requirements.txt $INSTANCE:~/project/
-velda scp setup.py $INSTANCE:~/project/
+velda scp requirements.txt $INSTANCE:project/
+velda scp setup.py $INSTANCE:project/
 
 # Don't sync:
 # - __pycache__/
@@ -122,11 +115,11 @@ INSTANCE=<provided-by-upstream>
 
 # Sync files changed since last commit
 for file in $(git diff --name-only); do
-  [ -f "$file" ] && velda scp "$file" "$INSTANCE:~/project/$file"
+  [ -f "$file" ] && velda scp "$file" "$INSTANCE:project/$file"
 done
 
 # Or via velda scp directly for all changed files
-velda scp $(git diff --name-only | tr '\n' ' ') $INSTANCE:~/project/
+velda scp $(git diff --name-only | tr '\n' ' ') $INSTANCE:project/
 ```
 
 ### Sync specific directories
@@ -135,10 +128,10 @@ velda scp $(git diff --name-only | tr '\n' ' ') $INSTANCE:~/project/
 INSTANCE=<provided-by-upstream>
 
 # Sync only code changes
-velda scp -r ./src $INSTANCE:~/project/src/
+velda scp -r ./src $INSTANCE:project/src/
 
 # Sync config updates
-velda scp -r ./config $INSTANCE:~/project/config/
+velda scp -r ./config $INSTANCE:project/config/
 ```
 
 ## Multi-project Setup
@@ -152,10 +145,10 @@ INSTANCE=<provided-by-upstream>
 mkdir -p ~/project-a ~/project-b
 
 # Sync project A
-velda scp -r ./project-a $INSTANCE:~/project-a/
+velda scp -r ./project-a $INSTANCE:project-a/
 
 # Sync project B
-velda scp -r ./project-b $INSTANCE:~/project-b/
+velda scp -r ./project-b $INSTANCE:project-b/
 ```
 
 ### Keep data on instance, sync code
@@ -166,13 +159,13 @@ velda scp -r ./project-b $INSTANCE:~/project-b/
 INSTANCE=<provided-by-upstream>
 
 # 1. Upload data once (keep on instance)
-velda scp large_dataset.tar $INSTANCE:~/data/
+velda scp large_dataset.tar $INSTANCE:data/
 
 # 2. Sync code frequently (small changes)
-velda scp -r ./src $INSTANCE:~/project/src/
+velda scp -r ./src $INSTANCE:project/src/
 
 # 3. Configuration files
-velda scp -r ./config $INSTANCE:~/project/config/
+velda scp -r ./config $INSTANCE:project/config/
 ```
 
 ## Directory Structure Best Practices
@@ -202,7 +195,6 @@ velda scp -r ./config $INSTANCE:~/project/config/
 
 - **scp fails with permission denied** - Check instance is running: `velda instance list`
 - **Large file transfer is slow** - Use `-C` for compression: `velda scp -C large_file.tar <instance>`
-- **Wildcard patterns don't work** - Quote the pattern: `velda scp '*.py' <instance>:~/`
 - **Directory not found on instance** - Verify target path exists
 - **scp command not found** - Ensure Velda CLI is installed: `velda --version`
 
@@ -210,9 +202,8 @@ velda scp -r ./config $INSTANCE:~/project/config/
 
 1. **Use velda scp, not raw scp** - Automatic routing through Velda CLI
 2. **Sync code, not data** - Keep large datasets on instance, only sync code changes
-3. **Quote wildcard patterns** - Prevent shell expansion: `'*.py'` not `*.py`
-4. **Use `-r` for directories** - Always use recursive flag for folders
-5. **Preserve permissions** - Use `-p` for executables: `velda scp -p script.sh`
-6. **Organize in subdirectories** - Keep projects organized under ~/project/
-7. **Instance provided by upstream** - Expect instance name as input from previous skill
-8. **Keep workspace config updated** - Save `remote-velda-workspace` to settings.json
+3. **Use `-r` for directories** - Always use recursive flag for folders
+4. **Preserve permissions** - Use `-p` for executables: `velda scp -p script.sh`
+5. **Organize in subdirectories** - Keep projects organized under ~/project/
+6. **Instance provided by upstream** - Expect instance name as input from previous skill
+7. **Keep workspace config updated** - Save `remote-velda-workspace` to settings.json
